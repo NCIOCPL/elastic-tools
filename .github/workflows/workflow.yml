@@ -26,12 +26,12 @@ jobs:
         operating-system: [ubuntu-latest, windows-latest, macOS-latest]
     steps:
       - name: Get the code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up node
-        uses:  actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
-          node-version: 16
+          node-version-file: .nvmrc
 
       - name: Install packages
         run:  |
@@ -44,7 +44,40 @@ jobs:
           CI: true
 
       - name: Archive test artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ matrix.operating-system }}
           path: coverage
+
+  integration:
+    name: Elasticsearch integration smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get the code
+        uses: actions/checkout@v7
+
+      - name: Set up node
+        uses: actions/setup-node@v7
+        with:
+          node-version-file: .nvmrc
+
+      - name: Install packages
+        run: npm ci
+
+      - name: Start Elasticsearch
+        run: |
+          docker run -d --name elastic-tools-smoke -p 127.0.0.1:19200:9200 \
+            -e discovery.type=single-node -e xpack.security.enabled=false \
+            -e ES_JAVA_OPTS='-Xms512m -Xmx512m' \
+            docker.elastic.co/elasticsearch/elasticsearch-wolfi:8.19.24
+          if ! timeout 180 bash -c 'until curl -fsS --max-time 2 http://127.0.0.1:19200/ >/dev/null; do sleep 2; done'; then
+            docker logs elastic-tools-smoke
+            exit 1
+          fi
+
+      - name: Run integration smoke test
+        run: node scripts/integration-smoke.js
+
+      - name: Remove Elasticsearch
+        if: always()
+        run: docker rm -f elastic-tools-smoke || true

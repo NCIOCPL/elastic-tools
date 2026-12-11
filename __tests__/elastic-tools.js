@@ -24,29 +24,8 @@ const ON_GITHUB = process.env.GITHUB_ACTIONS !== undefined;
 const testOnGithubIt = !!ON_GITHUB ? it : it.skip;
 
 
-beforeEach(() => {
-
-    // Each time a new client is created, before the first query executes, the client checks that it's connected to Elasticsearch.
-    const scope = nock('http://example.org:9200')
-    .get('/')
-    .reply(200, {
-        "name": "5fdf33196b0f",
-        "cluster_name": "docker-cluster",
-        "cluster_uuid": "A7Fv9yZRT_u4Wf8cJwEYXg",
-        "version": {
-            "number": "7.9.2",
-            "build_flavor": "default",
-            "build_type": "docker",
-            "build_hash": "d34da0ea4a966c4e49417f2da2f244e3e97b4e6e",
-            "build_date": "2020-09-23T00:45:33.626720Z",
-            "build_snapshot": false,
-            "lucene_version": "8.6.2",
-            "minimum_wire_compatibility_version": "6.8.0",
-            "minimum_index_compatibility_version": "6.0.0-beta1"
-        },
-        "tagline": "You Know, for Search"
-    });
-});
+const mockElasticsearch = () => nock('http://example.org:9200')
+    .defaultReplyHeaders({ 'x-elastic-product': 'Elasticsearch' });
 
 beforeAll(() => {
     nock.disableNetConnect();
@@ -73,7 +52,7 @@ describe('ElasticTools', () => {
             const urlRegex = /\/(.*)/;
             let interceptedIdx = '';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .put(
                 (uri) => {
                     //So we need to get the index name the function created, and in elasticsearch,
@@ -94,6 +73,7 @@ describe('ElasticTools', () => {
             .reply(200, {"acknowledged":true,"shards_acknowledged":true,"index":interceptedIdx} );
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -134,7 +114,7 @@ describe('ElasticTools', () => {
             const mappings = require(path.join(__dirname, 'data', '/mappings.json'));
             const settings = require(path.join(__dirname, 'data', 'settings.json'));
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .put(`/${indexName}`, {
                     settings: settings.settings,
                     mappings: mappings.mappings
@@ -142,6 +122,7 @@ describe('ElasticTools', () => {
                 .reply(200, {"acknowledged":true,"shards_acknowledged":true,"index":indexName} );
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -160,7 +141,7 @@ describe('ElasticTools', () => {
             const mappings = require(path.join(__dirname, 'data', '/mappings.json'));
             const settings = require(path.join(__dirname, 'data', 'settings.json'));
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .put(`/${indexName}`, {
                     settings: settings.settings,
                     mappings: mappings.mappings
@@ -186,6 +167,7 @@ describe('ElasticTools', () => {
                 );
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -208,11 +190,12 @@ describe('ElasticTools', () => {
         it("optimizes the index", async() => {
             const indexName = 'bryantestidx';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .post(`/${indexName}/_forcemerge?max_num_segments=1`, body => true)
                 .reply(200, {"_shards":{"total":2,"successful":1,"failed":0}});
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -238,7 +221,7 @@ describe('ElasticTools', () => {
         testOnGithubIt("optimizes the index when processing time approaches the timeout", async() => {
             const indexName = 'bryantestidx';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .post(`/${indexName}/_forcemerge?max_num_segments=1`, body => true)
                 .delay({
                     // Simulate the server found, and a long-running request, but shorter than timeout.
@@ -248,6 +231,7 @@ describe('ElasticTools', () => {
 
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -261,7 +245,7 @@ describe('ElasticTools', () => {
         testOnGithubIt("doesn't time out for a long-running request when the server is found.", async() => {
             const indexName = 'bryantestidx';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .post( url => true, body => true)
                 .delay({
                     // Simulate the server found, and a long-running request.
@@ -270,6 +254,7 @@ describe('ElasticTools', () => {
                 .reply(200, {"_shards":{"total":2,"successful":1,"failed":0}});
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200',
                 maxRetries: 0   // Elasticsearch will retry, but scope is single use. Alternatively, .persist() the scope
             });
@@ -296,7 +281,7 @@ describe('ElasticTools', () => {
         // testOnGithubIt("throws a timeout error when the server doesn't exist/doesn't respond.", async () => {
         //     const indexName = 'bryantestidx';
 
-        //     const scope = nock('http://example.org:9200')
+        //     const scope = mockElasticsearch()
         //         .post(url => true, body => true)
         //         .delay({
         //             // Simulate the server not being found/not responding.
@@ -305,7 +290,7 @@ describe('ElasticTools', () => {
         //         .reply(200, { "_shards": { "total": 2, "successful": 1, "failed": 0 } });
 
         //     const client = new elasticsearch.Client({
-        //         node: 'http://example.org:9200',
+        //         Connection: elasticsearch.HttpConnection,         node: 'http://example.org:9200',
         //         maxRetries: 0   // Elasticsearch will retry, but scope is single use. Alternatively, .persist() the scope
         //     });
 
@@ -331,13 +316,14 @@ describe('ElasticTools', () => {
         it('returns 1 when 1 is old', async() => {
             const indexName = 'bryantestidx';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .get(`/${indexName}*/_settings/index.creation_date`)
                 .reply(200, {
                     "bryantestidx_1":{ "settings": {"index": {"creation_date":"1523901276157"}}}
                 });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -353,13 +339,14 @@ describe('ElasticTools', () => {
         it('returns 0 when 1 not old', async() => {
             const indexName = 'bryantestidx';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .get(`/${indexName}*/_settings/index.creation_date`)
                 .reply(200, {
                     "bryantestidx_1":{ "settings": {"index": {"creation_date":"1525225677001"}}}
                 });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -375,7 +362,7 @@ describe('ElasticTools', () => {
         it('returns 2 in order when 2 of 3 are old', async() => {
             const indexName = 'bryantestidx';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .get(`/${indexName}*/_settings/index.creation_date`)
                 .reply(200, {
                     "bryantestidx_1":{ "settings": {"index": {"creation_date":"1525225677001"}}},
@@ -384,6 +371,7 @@ describe('ElasticTools', () => {
                 });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -399,11 +387,12 @@ describe('ElasticTools', () => {
         it('handles server error', async () => {
             const indexName = 'bryantestidx';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .get(`/${indexName}*/_settings/index.creation_date`)
             .reply(500);
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -422,6 +411,7 @@ describe('ElasticTools', () => {
         it('checks alias name', async () => {
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -447,7 +437,7 @@ describe('ElasticTools', () => {
             const indexName = aliasName + "_1";
 
             //Setup nocks
-            const scope = nock('http://example.org:9200');
+            const scope = mockElasticsearch();
 
             //Get Indices for Alias, not finding any
             scope.get(`/_alias/${aliasName}`)
@@ -464,6 +454,7 @@ describe('ElasticTools', () => {
                 .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -478,7 +469,7 @@ describe('ElasticTools', () => {
             const indexName = aliasName + "_1";
             const removeIndex = aliasName + "_2";
             //Setup nocks
-            const scope = nock('http://example.org:9200');
+            const scope = mockElasticsearch();
 
             //Get Indices for Alias, not finding any
             // need nock for getIndicesForAlias
@@ -501,6 +492,7 @@ describe('ElasticTools', () => {
                 .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -520,6 +512,7 @@ describe('ElasticTools', () => {
         it('checks for at least one add or remove', async ()=> {
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -558,7 +551,7 @@ describe('ElasticTools', () => {
 
             const index = "myindex";
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .post(`/_aliases`, {
                 actions: [
                     { add: { indices: index, alias: aliasName } }
@@ -567,6 +560,7 @@ describe('ElasticTools', () => {
             .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -582,7 +576,7 @@ describe('ElasticTools', () => {
 
             const index = [ "myindex" ];
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .post(`/_aliases`, {
                 actions: [
                     { add: { indices: index, alias: aliasName } }
@@ -591,6 +585,7 @@ describe('ElasticTools', () => {
             .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -605,7 +600,7 @@ describe('ElasticTools', () => {
         it('removes one arr', async() => {
             const index = [ "myindex" ];
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .post(`/_aliases`, {
                 actions: [
                     { remove: { indices: index, alias: aliasName } }
@@ -614,6 +609,7 @@ describe('ElasticTools', () => {
             .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -628,7 +624,7 @@ describe('ElasticTools', () => {
             const add = "myindex";
             const remove = "myindex3";
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .post(`/_aliases`, {
                 actions: [
                     { add: { indices: add, alias: aliasName } },
@@ -638,6 +634,7 @@ describe('ElasticTools', () => {
             .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -651,7 +648,7 @@ describe('ElasticTools', () => {
         it('adds many', async() => {
             const indices = ["myindex", "myindex2"];
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .post(`/_aliases`, {
                 actions: [
                     { add: { indices, alias: aliasName } }
@@ -660,6 +657,7 @@ describe('ElasticTools', () => {
             .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -674,7 +672,7 @@ describe('ElasticTools', () => {
         it('removes many', async() => {
             const indices = ["myindex", "myindex2"];
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .post(`/_aliases`, {
                 actions: [
                     { remove: { indices, alias: aliasName } }
@@ -683,6 +681,7 @@ describe('ElasticTools', () => {
             .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -697,7 +696,7 @@ describe('ElasticTools', () => {
             const add = ["myindex", "myindex2"];
             const remove = ["myindex3", "myindex4"];
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .post(`/_aliases`, {
                 actions: [
                     { add: { indices: add, alias: aliasName } },
@@ -707,6 +706,7 @@ describe('ElasticTools', () => {
             .reply(200, { "acknowledged": true });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -734,7 +734,7 @@ describe('ElasticTools', () => {
 
             //This is the nock for getIndicesOlderThan
             //If the creation date is now, then there is nothing older.
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .get(`/_alias/${aliasName}`)
                 .reply(200, {
                     [indexName]: {
@@ -745,6 +745,7 @@ describe('ElasticTools', () => {
                 });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -760,10 +761,10 @@ describe('ElasticTools', () => {
             expect(actualIndices).toEqual(expectedIndices);
         })
 
-        if ('handles 404', async () => {
+        it ('handles 404', async () => {
             const aliasName = 'bryantestidx';
 
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .get(`/_alias/${aliasName}`)
                 .reply(404, {
                     "error": `alias [${aliasName}] missing`,
@@ -771,6 +772,7 @@ describe('ElasticTools', () => {
                 });
 
                 const client = new elasticsearch.Client({
+                    Connection: elasticsearch.HttpConnection,
                     node: 'http://example.org:9200'
                 });
 
@@ -786,26 +788,20 @@ describe('ElasticTools', () => {
             expect(actualIndices).toEqual(expectedIndices);
         });
 
-        if ('handles Exception', async () => {
+        it ('handles Exception', async () => {
             const aliasName = 'bryantestidx';
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .get(`/_alias/${aliasName}`)
                 .reply(500);
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
             const estools = new ElasticTools(logger, client);
 
-            const expectedIndices = [];
-            expect.assertions(1);
-            try {
-                const actualIndices = await estools.getIndicesForAlias(aliasName);
-            } catch (err) {
-                expect(err).toBeTruthy();
-            }
-
+            await expect(estools.getIndicesForAlias(aliasName)).rejects.toMatchObject({ statusCode: 500 });
             expect(nock.isDone()).toBeTruthy();
         });
     })
@@ -831,13 +827,14 @@ describe('ElasticTools', () => {
         ])(
             'indexes %s',
             async(name, docID, docBody, response ) => {
-                const scope = nock('http://example.org:9200')
+                const scope = mockElasticsearch()
                     .put(`/twitter/_doc/${docID}`, (body) => {
                         return JSON.stringify(body) === JSON.stringify(docBody)
                     })
                     .reply(200, response)
 
                 const client = new elasticsearch.Client({
+                    Connection: elasticsearch.HttpConnection,
                     node: 'http://example.org:9200'
                 });
 
@@ -1029,13 +1026,14 @@ describe('ElasticTools', () => {
         ])(
             'indexes %s',
             async (name, docArr, reqbody, response, expected) => {
-                const scope = nock('http://example.org:9200')
+                const scope = mockElasticsearch()
                 .post(`/_bulk`, (body) => {
                     return body === reqbody;
                 })
                 .reply(200, response);
 
                 const client = new elasticsearch.Client({
+                    Connection: elasticsearch.HttpConnection,
                     node: 'http://example.org:9200'
                 });
 
@@ -1049,13 +1047,14 @@ describe('ElasticTools', () => {
         )
 
         it('throws on server error', async () => {
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
             .post('/_bulk', (body) => {
                 return true
             })
             .reply(500);
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -1084,13 +1083,14 @@ describe('ElasticTools', () => {
             const aliasName = 'bryantestidx';
 
             //If the creation date is now, then there is nothing older.
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .delete(`/${aliasName}_2`)
                 .reply(200, {
                     "acknowledged": true
                 })
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -1114,13 +1114,14 @@ describe('ElasticTools', () => {
 
             //This is the nock for getIndicesOlderThan
             //If the creation date is now, then there is nothing older.
-            const scope = nock('http://example.org:9200')
+            const scope = mockElasticsearch()
                 .get(`/${aliasName}*/_settings/index.creation_date`)
                 .reply(200, {
                     [aliasName + "_1"]:{ "settings": {"index": {"creation_date":now}}}
                 });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -1139,7 +1140,7 @@ describe('ElasticTools', () => {
             const aliasName = 'bryantestidx';
 
             //Setup the first nock
-            const scope = nock('http://example.org:9200');
+            const scope = mockElasticsearch();
 
             //Setup the first nock for getIndicesOlderThan
             scope.get(`/${aliasName}*/_settings/index.creation_date`)
@@ -1159,6 +1160,7 @@ describe('ElasticTools', () => {
                 });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 
@@ -1176,7 +1178,7 @@ describe('ElasticTools', () => {
             const aliasName = 'bryantestidx';
 
             //Setup the first nock
-            const scope = nock('http://example.org:9200');
+            const scope = mockElasticsearch();
 
             //Setup the first nock for getIndicesOlderThan
             scope.get(`/${aliasName}*/_settings/index.creation_date`)
@@ -1204,6 +1206,7 @@ describe('ElasticTools', () => {
                 });
 
             const client = new elasticsearch.Client({
+                Connection: elasticsearch.HttpConnection,
                 node: 'http://example.org:9200'
             });
 

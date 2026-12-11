@@ -27,10 +27,8 @@ class ElasticTools {
         try {
             createResponse = await this.client.indices.create({
                 index: indexName,
-                body: {
-                    ...settings,
-                    ...mapping
-                }
+                ...settings,
+                ...mapping
             });
         } catch (err) {
             this.logger.error(`Could not create index ${indexName}. ${err.message}`);
@@ -64,7 +62,7 @@ class ElasticTools {
 
         try {
             await this.client.indices.forcemerge({
-                maxNumSegments: 1,
+                max_num_segments: 1,
                 index: indexName
             },
             {
@@ -134,10 +132,10 @@ class ElasticTools {
         let res;
 
         try {
-            ({body: res} = await this.client.indices.getSettings({
+            res = await this.client.indices.getSettings({
                 index: (aliasName + '*'),
                 name: "index.creation_date" //Only get creation date field
-            }))
+            })
         } catch (err) {
             this.logger.error(`Could not get indices older than ${datetime} for pattern ${aliasName}*`);
             throw err;
@@ -198,9 +196,7 @@ class ElasticTools {
         // Just gets back { acknowledged: true }
         try {
             await this.client.indices.updateAliases({
-                body : {
-                    actions
-                }
+                actions
             })
         } catch (err) {
             this.logger.error(`Could not update alias: ${aliasName}`)
@@ -218,9 +214,9 @@ class ElasticTools {
         let res;
 
         try {
-            ({body: res} = await this.client.indices.getAlias({
+            res = await this.client.indices.getAlias({
                 name: aliasName
-            }))
+            })
         } catch(err) {
 
             // There are no indices. so just return
@@ -246,7 +242,7 @@ class ElasticTools {
             await this.client.index({
                 index: indexName,
                 id,
-                body: document
+                document
             })
         } catch(err) {
             this.logger.error(`Could not index document ${id} for index ${indexName}`);
@@ -284,7 +280,7 @@ class ElasticTools {
         //...
         //Action
         //document
-        const body = idDocArr.reduce(
+        const operations = idDocArr.reduce(
             (ac, c) => [
                 ...ac,
                 { index: { _index: indexName, _id: c[0]}},
@@ -295,12 +291,12 @@ class ElasticTools {
 
         let res;
         try {
-            ({body: res} = await this.client.bulk({
-                    body
+            res = await this.client.bulk({
+                    operations
                 },
                 {
                    requestTimeout: 120000 //2 minutes should be plenty, otherwise, use smaller chunks
-                }));
+                });
         } catch (err) {
             this.logger.error(`Server error occurred indexing documents in bulk.`);
             throw(err);
